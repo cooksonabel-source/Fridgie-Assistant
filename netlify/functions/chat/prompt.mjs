@@ -33,4 +33,4 @@ SAFETY
 KNOWLEDGE BASE
 ${KNOWLEDGE_BASE}`;
 
-module.exports = { SYSTEM_PROMPT };
+export { SYSTEM_PROMPT };
