@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fridgie Field Assistant</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#14202b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{
+  --bg:#eef3f6; --panel:#ffffff; --ink:#10202b; --muted:#53697a; --line:#c9d6de;
+  --accent:#0b6e99; --accent-ink:#ffffff; --me:#ffd23f; --me-ink:#1b1500; --warn:#b3260e;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14202b; --panel:#1c2b38; --ink:#e8f0f5; --muted:#9db3c2; --line:#2e4252;
+    --accent:#5cc3ec; --accent-ink:#06202c; --me:#ffd23f; --me-ink:#1b1500; --warn:#ff8a73;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font:17px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);
+}
+header{padding:12px 16px;border-bottom:2px solid var(--accent);display:flex;align-items:baseline;gap:10px}
+header h1{font-size:20px;font-weight:800;margin:0;letter-spacing:-.01em}
+header span{color:var(--muted);font-size:14px}
+#log{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:92%;padding:10px 13px;border-radius:12px 12px 12px 3px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--me);color:var(--me-ink);border-color:transparent;border-radius:12px 12px 3px 12px}
+.msg.err{border-color:var(--warn);color:var(--warn)}
+.msg.wait{color:var(--muted)}
+#start{display:flex;flex-direction:column;gap:8px}
+#start p{margin:0 0 4px;color:var(--muted)}
+.chip{min-height:52px;text-align:left;padding:10px 14px;font:inherit;font-weight:700;color:var(--ink);background:var(--panel);border:2px solid var(--line);border-radius:10px;cursor:pointer}
+.chip:active,.chip:focus-visible{border-color:var(--accent);outline:none}
+form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--panel)}
+textarea{flex:1;min-height:52px;max-height:160px;resize:none;font:inherit;padding:12px;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:10px}
+textarea:focus-visible{outline:none;border-color:var(--accent)}
+button.send{min-width:76px;min-height:52px;font:inherit;font-weight:800;color:var(--accent-ink);background:var(--accent);border:0;border-radius:10px;cursor:pointer}
+button.send:disabled{opacity:.5}
+.note{padding:6px 14px 10px;font-size:12.5px;color:var(--muted);background:var(--panel)}
+dialog{border:2px solid var(--accent);border-radius:12px;background:var(--panel);color:var(--ink);padding:20px;max-width:340px}
+dialog input{width:100%;min-height:48px;font:inherit;padding:10px;margin:10px 0;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+</style>
+</head>
+<body>
+<header><h1>Fridgie</h1><span>Refrigeration field assistant</span></header>
+
+<main id="log" aria-live="polite">
+  <div id="start">
+    <p>Tell me the unit, refrigerant, symptoms and any readings. Tap a starter or type your own.</p>
+    <button class="chip" data-t="Fault finding. Unit: [type]. Refrigerant: [gas]. Symptom: [what’s happening]. Readings: [pressures, temps, amps].">Fault finding</button>
+    <button class="chip" data-t="Help me decode this serial/model number. Brand: [brand]. Number: [number].">Decode model or serial number</button>
+    <button class="chip" data-t="Walk me through checking superheat and subcooling on [system type] with [refrigerant].">Superheat and subcooling</button>
+  </div>
+</main>
+
+<form id="f">
+  <textarea id="q" rows="1" placeholder="Describe the problem…" aria-label="Message"></textarea>
+  <button class="send" id="b" type="submit">Send</button>
+</form>
+<div class="note">Guidance only. Always follow the manufacturer’s instructions, regulations and site safety rules. Licensed work must be done by licensed people.</div>
+
+<dialog id="d">
+  <strong>Enter access code</strong>
+  <input id="code" type="password" autocomplete="off" aria-label="Access code">
+  <button class="send" id="ok" type="button">Continue</button>
+</dialog>
+
+<script>
+const log = document.getElementById("log"), q = document.getElementById("q"),
+      b = document.getElementById("b"), start = document.getElementById("start"),
+      dlg = document.getElementById("d");
+let history = [];
+let code = "";
+try { code = localStorage.getItem("fridgie_code") || ""; } catch (e) {}
+
+function add(text, cls) {
+  const m = document.createElement("div");
+  m.className = "msg " + (cls || "");
+  m.textContent = text;
+  log.appendChild(m);
+  log.scrollTop = log.scrollHeight;
+  return m;
+}
+start.addEventListener("click", e => {
+  const t = e.target.closest(".chip");
+  if (t) { q.value = t.dataset.t; q.focus(); }
+});
+document.getElementById("ok").onclick = () => {
+  code = document.getElementById("code").value.trim();
+  try { localStorage.setItem("fridgie_code", code); } catch (e) {}
+  dlg.close();
+};
+document.getElementById("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const text = q.value.trim();
+  if (!text) return;
+  if (!code) { dlg.showModal(); return; }
+  start.remove();
+  add(text, "me");
+  history.push({ role: "user", content: text });
+  q.value = "";
+  b.disabled = true;
+  const wait = add("Thinking…", "wait");
+  try {
+    const r = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-invite-code": code },
+      body: JSON.stringify({ messages: history.slice(-12) })
+    });
+    const data = await r.json().catch(() => ({}));
+    wait.remove();
+    if (r.status === 401) {
+      try { localStorage.removeItem("fridgie_code"); } catch (e) {}
+      code = "";
+      add("That access code wasn’t accepted. Tap Send to enter it again.", "err");
+      history.pop();
+    } else if (!r.ok) {
+      add(data.error || "Something went wrong. Check your signal and try again.", "err");
+      history.pop();
+    } else {
+      add(data.reply);
+      history.push({ role: "assistant", content: data.reply });
+    }
+  } catch (err) {
+    wait.remove();
+    add("No connection. Check your signal and try again.", "err");
+    history.pop();
+  }
+  b.disabled = false;
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>
