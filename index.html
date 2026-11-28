@@ -45,8 +45,15 @@ textarea:focus-visible{outline:none;border-color:var(--ac)}
 .th div{position:relative}
 .th button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:12px;border:0;background:var(--err);color:#000;font-weight:800}
 .comp{padding:8px 10px;border-top:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;gap:8px}
-.comp .row{align-items:flex-end}
-.comp textarea{min-height:48px;max-height:140px;flex:1;width:auto}
+.comp textarea{min-height:56px;max-height:160px;width:100%}
+.bar{display:flex;align-items:center;gap:8px}
+.sp{flex:1}
+.comp .th img{width:44px;height:44px}
+.plus{position:relative}
+.menu{position:absolute;left:0;bottom:56px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;min-width:170px;z-index:5}
+.menu[hidden]{display:none}
+.menu button{min-height:48px;text-align:left;padding:0 12px;font:inherit;font-weight:700;color:var(--ink);background:none;border:0;border-radius:8px}
+.menu button:active{background:var(--line)}
 .ib{min-height:48px;min-width:56px;padding:0 10px;font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .note{padding:4px 14px 8px;font-size:12px;color:var(--muted);background:var(--card)}
 nav{display:flex;border-top:1px solid var(--line);background:var(--card)}
@@ -139,18 +146,23 @@ async function shrink(f) {
   return c.toDataURL("image/jpeg", .8).split(",")[1];
 }
 for (const id of ["#cam", "#pic"]) $(id).onchange = async e => {
-  for (const f of [...e.target.files].slice(0, 3 - pics.length)) { try { pics.push(await shrink(f)); } catch (x) {} }
+  for (const f of [...e.target.files].slice(0, 3 - pics.length)) { try { pics.push(await shrink(f)); } catch (x) { alert("Couldn’t read that photo. Try another."); } }
   e.target.value = ""; after();
 };
-function photoBtns() { return `<button class="ib" id="bc">Camera</button><button class="ib" id="bp">Photos</button>`; }
-function bindPhoto(rowId) { $("#bc").onclick = () => $("#cam").click(); $("#bp").onclick = () => $("#pic").click(); after = () => photoRow(rowId); photoRow(rowId); }
+function photoBtns() { return `<div class="plus"><button class="ib" id="pl" aria-label="Add photo" style="font-size:26px">+</button><div class="menu" id="mn" hidden><button id="bc">Take photo</button><button id="bp">Choose photo</button></div></div>`; }
+function bindPhoto(rowId) {
+  const mn = $("#mn"), pick = id => { mn.hidden = true; if (pics.length >= 3) { alert("Up to 3 photos per message."); return; } $(id).click(); };
+  $("#pl").onclick = () => { mn.hidden = !mn.hidden; };
+  $("#bc").onclick = () => pick("#cam"); $("#bp").onclick = () => pick("#pic");
+  after = () => photoRow(rowId); photoRow(rowId);
+}
 
 function flowV() {
   const f = FLOWS[cur.mode], q = f.qs[step], last = step === f.qs.length - 1;
   v.innerHTML = `<div class="pad"><p class="muted">${f.title}: question ${step+1} of ${f.qs.length}</p><h2>${q.q}</h2>
   ${q.chips ? `<div class="chips">${q.chips.map(c => `<button class="chip">${c}</button>`).join("")}</div>` : ""}
   <textarea id="a" rows="3" placeholder="${esc(q.ph||"")}">${esc(ans[step]||"")}</textarea>
-  <div class="th" id="pp"></div><div class="row">${photoBtns()}</div>
+  <div class="bar">${photoBtns()}<div class="th" id="pp"></div></div>
   <div class="row"><button class="ghost" id="skip">Skip</button><button class="btn" id="next">${last ? "Send" : "Next"}</button></div></div>`;
   bindPhoto("#pp");
   v.querySelectorAll(".chip").forEach(c => c.onclick = () => { $("#a").value = c.textContent; });
@@ -164,8 +176,7 @@ function flowV() {
 }
 
 function chatV() {
-  v.innerHTML = `<div id="log"></div><div class="comp"><div class="th" id="pp"></div><div class="row">${photoBtns()}
-  <textarea id="q" rows="1" placeholder="Describe the problem…" aria-label="Message"></textarea><button class="btn" id="s" style="flex:none">Send</button></div></div>
+  v.innerHTML = `<div id="log"></div><div class="comp"><textarea id="q" rows="2" placeholder="Describe the problem…" aria-label="Message"></textarea><div class="bar">${photoBtns()}<div class="th" id="pp"></div><span class="sp"></span><button class="btn" id="s" style="flex:none;min-width:96px">Send</button></div></div>
   <div class="note">Guidance only. Follow manufacturer instructions, regulations and site safety rules.</div>`;
   bindPhoto("#pp"); drawLog();
   $("#s").onclick = () => { const t = $("#q").value.trim(); if (!t && !pics.length) return; $("#q").value = ""; send(t || "(see photo)", pics.splice(0)); };
@@ -195,7 +206,9 @@ async function send(text, imgs) {
     drawLog({ t:msg, c:"err" }); if (btn) btn.disabled = false;
   };
   try {
-    const body = cur.messages.slice(-12).map((m, i, a) => ({ role:m.role, content:m.content, images:(i === a.length - 1 && m.imgs && m.imgs.length) ? m.imgs : undefined }));
+    const recent = cur.messages.slice(-12); let lastPic = -1;
+    recent.forEach((m, i) => { if (m.imgs && m.imgs.length) lastPic = i; });
+    const body = recent.map((m, i) => ({ role:m.role, content:m.content, images:(i === lastPic) ? m.imgs : undefined }));
     const r = await fetch("/api/chat", { method:"POST", headers:{ "Content-Type":"application/json", "x-invite-code":code }, body:JSON.stringify({ messages:body }) });
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) { try { localStorage.removeItem("fridgie_code"); } catch (e) {} code = ""; return fail("That access code wasn’t accepted. Tap Send to enter it again."); }
