@@ -1,7 +1,7 @@
 const { SYSTEM_PROMPT } = require("./prompt");
 
 const MODEL = process.env.MODEL || "claude-sonnet-5-5";
-const MAX_CHARS = 8000, MAX_MESSAGES = 40, DAILY_LIMIT = 80000, MAX_IMAGES = 3, MAX_IMG_CHARS = 1800000;
+const MAX_CHARS = 8000, MAX_MESSAGES = 40, DAILY_LIMIT = Infinity, MAX_IMAGES = 3, MAX_IMG_CHARS = 1800000;
 const hits = new Map();
 
 const IMAGE_RULES = `
@@ -29,6 +29,10 @@ exports.handler = async (event) => {
   try { messages = JSON.parse(event.body || "{}").messages; } catch (e) { return json(400, { error: "Bad request." }); }
   if (!Array.isArray(messages) || !messages.length) return json(400, { error: "No message." });
 
+  // DIAGNOSTIC: what did the phone actually send?
+  console.log("body kb:", Math.round((event.body || "").length / 1024),
+    "| images received per message:", JSON.stringify(messages.map(m => (m && Array.isArray(m.images)) ? m.images.map(s => typeof s === "string" ? s.length : "not-a-string") : 0)));
+
   messages = messages.slice(-MAX_MESSAGES)
     .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .map(m => {
@@ -44,18 +48,25 @@ exports.handler = async (event) => {
   while (messages.length && messages[0].role !== "user") messages.shift();
   if (!messages.length) return json(400, { error: "No message." });
 
+  // DIAGNOSTIC: how many photo blocks are going to the AI?
+  console.log("photo blocks sent to AI:", messages.filter(m => Array.isArray(m.content)).length, "| model:", MODEL);
+
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 800, system: SYSTEM_PROMPT + IMAGE_RULES, messages })
+      body: JSON.stringify({ model: MODEL, max_tokens: 2000, system: SYSTEM_PROMPT + IMAGE_RULES, messages })
     });
     const data = await r.json();
-    if (!r.ok) return json(502, { error: "The assistant is unavailable right now. Try again shortly." });
+    if (!r.ok) {
+      console.log("API error:", r.status, JSON.stringify(data).slice(0, 400));
+      return json(502, { error: "The assistant is unavailable right now. Try again shortly." });
+    }
     const reply = (data.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
-    return json(200, { reply: reply || "No answer came back. Try rephrasing." });
-  } catch (e) {
     if (!reply) console.log("empty reply", data.stop_reason, JSON.stringify(data.content || []).slice(0, 300));
     return json(200, { reply: reply || `No answer came back (${data.stop_reason || "unknown"}). Try rephrasing.` });
+  } catch (e) {
+    console.log("fetch failed:", String(e).slice(0, 200));
+    return json(502, { error: "Couldn’t reach the assistant. Try again." });
   }
 };
