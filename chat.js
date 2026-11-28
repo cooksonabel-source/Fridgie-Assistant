@@ -1,7 +1,7 @@
 const { SYSTEM_PROMPT } = require("./prompt");
 
 const MODEL = process.env.MODEL || "claude-sonnet-5-5";
-const MAX_CHARS = 1500, MAX_MESSAGES = 12, DAILY_LIMIT = 60, MAX_IMAGES = 3, MAX_IMG_CHARS = 1800000;
+const MAX_CHARS = 8000, MAX_MESSAGES = 40, DAILY_LIMIT = 80000, MAX_IMAGES = 3, MAX_IMG_CHARS = 1800000;
 const hits = new Map();
 
 const IMAGE_RULES = `
@@ -55,6 +55,7 @@ exports.handler = async (event) => {
     const reply = (data.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
     return json(200, { reply: reply || "No answer came back. Try rephrasing." });
   } catch (e) {
-    return json(502, { error: "Couldn’t reach the assistant. Try again." });
+    if (!reply) console.log("empty reply", data.stop_reason, JSON.stringify(data.content || []).slice(0, 300));
+    return json(200, { reply: reply || `No answer came back (${data.stop_reason || "unknown"}). Try rephrasing.` });
   }
 };
