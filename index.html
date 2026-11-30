@@ -209,7 +209,7 @@ async function send(text, imgs) {
     const recent = cur.messages.slice(-12); let lastPic = -1;
     recent.forEach((m, i) => { if (m.imgs && m.imgs.length) lastPic = i; });
     const body = recent.map((m, i) => ({ role:m.role, content:m.content, images:(i === lastPic) ? m.imgs : undefined }));
-    const r = await fetch("/api/chat", { method:"POST", headers:{ "Content-Type":"application/json", "x-invite-code":code }, body:JSON.stringify({ messages:body }) });
+    const r = await fetch("/api/chat", { method:"POST", headers:{ "Content-Type":"application/json", "x-invite-code":code }, body:JSON.stringify({ messages:body, debug:/[?&]debug/.test(location.search) }) });
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) { try { localStorage.removeItem("fridgie_code"); } catch (e) {} code = ""; return fail("That access code wasn’t accepted. Tap Send to enter it again."); }
     if (!r.ok) return fail(data.error || "Something went wrong. Check your signal and try again.");

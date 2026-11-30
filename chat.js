@@ -26,7 +26,8 @@ exports.handler = async (event) => {
   if (hits.get(id) > DAILY_LIMIT) return json(429, { error: "Daily limit reached. Try again tomorrow." });
 
   let messages;
-  try { messages = JSON.parse(event.body || "{}").messages; } catch (e) { return json(400, { error: "Bad request." }); }
+  let wantDebug = false;
+  try { const p = JSON.parse(event.body || "{}"); messages = p.messages; wantDebug = p.debug === true; } catch (e) { return json(400, { error: "Bad request." }); }
   if (!Array.isArray(messages) || !messages.length) return json(400, { error: "No message." });
 
   // DIAGNOSTIC: what did the phone actually send?
@@ -59,7 +60,7 @@ exports.handler = async (event) => {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 2000, system: SYSTEM_PROMPT + IMAGE_RULES, messages })
+      body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: SYSTEM_PROMPT + IMAGE_RULES, messages })
     });
     const data = await r.json();
     if (!r.ok) {
@@ -69,7 +70,7 @@ exports.handler = async (event) => {
     const reply = (data.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
     if (!reply) console.log("empty reply", data.stop_reason, JSON.stringify(data.content || []).slice(0, 300));
     const dbg = `\n\n[debug v3: photos received ${received} (${sizes.join(", ") || "none"}), photo messages sent to AI ${sent}, limits ${MAX_IMAGES}/${MAX_IMG_CHARS}, model ${MODEL}]`;
-    return json(200, { reply: (reply || `No answer came back (${data.stop_reason || "unknown"}). Try rephrasing.`) + dbg });
+    return json(200, { reply: (reply || `No answer came back (${data.stop_reason || "unknown"}). Try rephrasing.`) + (wantDebug ? dbg : "") });
   } catch (e) {
     console.log("fetch failed:", String(e).slice(0, 200));
     return json(502, { error: "Couldn’t reach the assistant. Try again." });
