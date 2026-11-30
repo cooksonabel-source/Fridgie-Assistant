@@ -2,7 +2,7 @@
 
 Folder layout (keep exactly):
 - public/  = the website files visitors can see (index.html, manifest.json, sw.js, icons)
-- netlify/functions/chat.js and prompt.js = server code. NOT public. Your instructions and knowledge base live in prompt.js.
+- netlify/functions/chat/chat.js and netlify/functions/chat/prompt.js = server code (both inside the chat folder). NOT public. Your instructions and knowledge base live in prompt.js.
 - netlify.toml = settings (publishes the public folder, routes /api/chat to the function)
 
 Netlify environment variables (Project configuration > Environment variables):
